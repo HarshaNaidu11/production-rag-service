@@ -1,10 +1,12 @@
 import unittest
+from dataclasses import replace
 from unittest.mock import patch
 import httpx
 import jwt
 
 from app.auth import decode_token, hash_password, issue_token, verify_password
 from app.config import Settings
+from app.evaluation import run_validation_experiment
 from app.model import ModelError, Provider, offline_embedding, vector_text
 from app.retrieval import chunk_document, safe_similarity
 from app.service import validated_answer
@@ -30,6 +32,30 @@ class CoreTests(unittest.TestCase):
         for start,end,content in compact:
             self.assertEqual(content,source[start:end])
         self.assertLess(compact[1][0],compact[0][1])
+        disjoint = chunk_document(source,"no-overlap")
+        fixed = chunk_document(source,"fixed-boundary")
+        self.assertEqual(disjoint[0][1],disjoint[1][0])
+        self.assertEqual(fixed[0][1],700)
+        self.assertEqual(fixed[1][0],600)
+
+    def test_embedding_provider_can_be_ablated_independently(self):
+        settings = Settings("unused", "unused", "unused", "unused", model_mode="gemini", gemini_key="test-only")
+        hashed = replace(settings,embedding_mode="offline")
+        self.assertEqual(hashed.model_mode,"gemini")
+        self.assertEqual(hashed.model_signature,"offline-hash-v1")
+        with Provider(hashed) as provider:
+            self.assertEqual(provider.embed(["query"]),[offline_embedding("query")])
+            self.assertEqual(provider.usage.embedding_calls,0)
+        extractive = replace(settings,model_mode="offline",embedding_mode="gemini")
+        self.assertEqual(extractive.model_signature,settings.model_signature)
+
+    def test_validation_experiment_measures_real_filtering(self):
+        report = run_validation_experiment()
+        variants = {variant["id"]:variant for variant in report["variants"]}
+        self.assertEqual(report["count"],10)
+        self.assertEqual(variants["provenance"]["recall"],1)
+        self.assertLess(variants["provenance"]["false_accepts"],variants["structural"]["false_accepts"])
+        self.assertEqual(variants["provenance"]["false_accepts"],1)
 
     def test_embeddings(self):
         vector = offline_embedding("A policy about travel")

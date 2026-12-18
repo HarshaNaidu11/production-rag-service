@@ -110,6 +110,7 @@ class Question(BaseModel):
 
 class EvaluationRequest(BaseModel):
     use_model: bool = False
+    suite: Literal["all", "retrieval", "chunking", "prompt", "embedding", "generation", "validation", "cache"] = "all"
 
 
 def create_app(settings=None):
@@ -280,7 +281,7 @@ def create_app(settings=None):
         if payload.use_model and settings.model_mode != "gemini":
             raise HTTPException(400,"Configure Gemini before running a model evaluation")
         limit(f"evaluation:{user['tenant_id']}", 2)
-        report = run_evaluation(engine,settings,use_model=payload.use_model)
+        report = run_evaluation(engine,settings,use_model=payload.use_model,suite=payload.suite)
         evaluation = str(uuid4())
         with engine.begin() as conn:
             conn.execute(text("INSERT INTO evaluations(id,tenant_id,report) VALUES (:id,:tenant,CAST(:report AS jsonb))"), {"id":evaluation,"tenant":user["tenant_id"],"report":json.dumps(report)})
@@ -290,5 +291,16 @@ def create_app(settings=None):
     def evaluations(user=Depends(admin)):
         with engine.connect() as conn:
             return [{"id":value["id"],"created_at":value["created_at"],**value["report"]} for value in rows(conn,"SELECT id::text,created_at,report FROM evaluations WHERE tenant_id=:tenant ORDER BY created_at DESC LIMIT 10",tenant=user["tenant_id"])]
+
+    @app.get("/api/evaluations/reference")
+    def reference_evaluations(user=Depends(admin)):
+        # Only synthetic reports shipped with the source tree are exposed here.
+        directory = Path(__file__).with_name("benchmarks")
+        reports = []
+        for mode in ("gemini", "offline"):
+            path = directory / f"ablation-{mode}.json"
+            if path.is_file():
+                reports.append({"id":f"reference-{mode}","reference":True,**json.loads(path.read_text(encoding="utf-8"))})
+        return reports
 
     return app

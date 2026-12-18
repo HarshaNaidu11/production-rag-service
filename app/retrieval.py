@@ -8,8 +8,10 @@ from sqlalchemy import text
 from app.database import row, rows
 from app.model import terms, vector_text
 
-CHUNK_VERSIONS = {"compact": (700, 100), "expanded": (1400, 200)}
+CHUNK_VERSIONS = {"compact": (700, 100), "expanded": (1400, 200),
+                  "wide-fixed-overlap": (1400, 100), "no-overlap": (700, 0), "fixed-boundary": (700, 100)}
 PROMPT_VERSIONS = {"baseline", "strict"}
+RETRIEVAL_MODES = {"lexical", "dense", "hybrid", "hybrid_rerank"}
 
 
 def chunk_document(content, version):
@@ -18,7 +20,7 @@ def chunk_document(content, version):
     chunks = []
     while start < len(content):
         end = min(len(content), start + size)
-        if end < len(content):
+        if end < len(content) and version != "fixed-boundary":
             boundary = max(content.rfind("\n", start + size // 2, end), content.rfind(" ", start + size // 2, end))
             if boundary > start:
                 end = boundary + 1
@@ -76,24 +78,32 @@ def delete_document(engine, tenant, document):
         return bool(deleted)
 
 
-def retrieve(conn, tenant, query, vector, model_signature, limit=5):
+def retrieve(conn, tenant, query, vector, model_signature, limit=5, *, mode="hybrid_rerank"):
+    if mode not in RETRIEVAL_MODES:
+        raise ValueError(f"Unsupported retrieval mode: {mode}")
     # Exact scoped cosine ranking guarantees recall within a tenant. The HNSW index is available for future approximate retrieval.
     columns = "c.id::text AS id, c.document_id::text AS document_id, d.title, c.ordinal, c.start_offset, c.end_offset, c.content"
     scope = "FROM chunks c JOIN documents d ON d.id=c.document_id AND d.tenant_id=c.tenant_id WHERE c.tenant_id=:tenant AND d.embedding_model=:model"
     lexical_query = " | ".join(sorted(set(re.findall(r"[a-z0-9]+", query.casefold())))[:50])
-    params = {"tenant": tenant, "query": lexical_query, "vector": vector_text(vector), "model": model_signature}
-    lexical = list(rows(conn, f"SELECT {columns} {scope} AND c.search_vector @@ to_tsquery('english', :query) ORDER BY ts_rank_cd(c.search_vector,to_tsquery('english',:query)) DESC,c.id LIMIT 20", **params)) if lexical_query else []
+    params = {"tenant": tenant, "query": lexical_query, "model": model_signature}
+    lexical = list(rows(conn, f"SELECT {columns} {scope} AND c.search_vector @@ to_tsquery('english', :query) ORDER BY ts_rank_cd(c.search_vector,to_tsquery('english',:query)) DESC,c.id LIMIT 20", **params)) if lexical_query and mode != "dense" else []
+    if mode == "lexical":
+        return [dict(candidate) for candidate in lexical[:limit]]
+    params["vector"] = vector_text(vector)
     semantic = list(rows(conn, f"WITH scoped AS MATERIALIZED (SELECT {columns},c.embedding {scope}) SELECT id,document_id,title,ordinal,start_offset,end_offset,content,embedding <=> CAST(:vector AS vector) AS distance FROM scoped ORDER BY distance,id LIMIT 20", **params))
+    if mode == "dense":
+        return [{key: value for key, value in candidate.items() if key != "distance"} for candidate in semantic[:limit]]
     scores = defaultdict(float)
     candidates = {}
     for ranking in (lexical, semantic):
         for position, candidate in enumerate(ranking, 1):
             scores[candidate["id"]] += 1 / (60 + position)
             candidates[candidate["id"]] = dict(candidate)
-    question_terms = terms(query)
-    # Lightweight second-stage reranker rewards query coverage; rank fusion remains the base signal.
-    for key, candidate in candidates.items():
-        scores[key] += 0.025 * len(question_terms & terms(candidate["content"])) / max(1, len(question_terms))
+    if mode == "hybrid_rerank":
+        question_terms = terms(query)
+        # Lightweight second-stage reranker rewards query coverage; rank fusion remains the base signal.
+        for key, candidate in candidates.items():
+            scores[key] += 0.025 * len(question_terms & terms(candidate["content"])) / max(1, len(question_terms))
     ranked = sorted(candidates.values(), key=lambda candidate: (-scores[candidate["id"]], candidate["id"]))[:limit]
     return [{key: value for key, value in candidate.items() if key != "distance"} for candidate in ranked]
 

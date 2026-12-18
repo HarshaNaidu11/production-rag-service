@@ -43,6 +43,9 @@ class Usage:
     input_tokens: int = 0
     output_tokens: int = 0
     embedding_tokens: int = 0
+    generation_calls: int = 0
+    embedding_calls: int = 0
+    embedded_texts: int = 0
 
     def cost(self, settings):
         return (self.input_tokens * settings.input_cost + self.output_tokens * settings.output_cost + self.embedding_tokens * settings.embedding_cost) / 1_000_000
@@ -89,7 +92,7 @@ class Provider:
             sleep(delay)
 
     def embed(self, texts, *, query=False):
-        if self.settings.model_mode == "offline":
+        if self.settings.embedding_provider == "offline":
             return [offline_embedding(value) for value in texts]
         result = []
         model = f"models/{self.settings.embedding_model}"
@@ -98,6 +101,8 @@ class Provider:
             data = self.post(f"{model}:batchEmbedContents", {"requests": [
                 {"model": model, "content": {"parts": [{"text": value}]}, "outputDimensionality": DIMENSIONS,
                  "taskType": "RETRIEVAL_QUERY" if query else "RETRIEVAL_DOCUMENT"} for value in batch]})
+            self.usage.embedding_calls += 1
+            self.usage.embedded_texts += len(batch)
             try:
                 vectors = [item["values"] for item in data["embeddings"]]
                 if len(vectors) != len(batch):
@@ -136,6 +141,7 @@ class Provider:
             "systemInstruction": {"parts": [{"text": instruction}]},
             "contents": [{"role": "user", "parts": [{"text": json.dumps({"question": question, "passages": passages}, ensure_ascii=False)}]}],
             "generationConfig": {"responseMimeType": "application/json", "maxOutputTokens": 1800}})
+        self.usage.generation_calls += 1
         usage = data.get("usageMetadata", {})
         self.usage.input_tokens += usage.get("promptTokenCount", 0)
         self.usage.output_tokens += usage.get("candidatesTokenCount", 0) + usage.get("thoughtsTokenCount", 0)

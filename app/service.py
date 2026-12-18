@@ -36,14 +36,18 @@ def validated_answer(claims, passages):
             "citations": citations, "abstained": not claims_out, "retrieved": [{"chunk_id": item["id"], "title": item["title"], "document_id": item["document_id"]} for item in passages]}
 
 
-def ask(engine, tenant, question, prompt_version, provider, *, allow_cache=True):
+def ask(engine, tenant, question, prompt_version, provider, *, allow_cache=True, semantic_cache=True,
+        retrieval_mode="hybrid_rerank", include_retrieval_details=False):
     started = perf_counter()
     settings = provider.settings
     signature = settings.model_signature
     pipeline = f"{signature}:{settings.generation_model if settings.model_mode == 'gemini' else 'extractive'}:{prompt_version}:rrf-v1"
+    if retrieval_mode != "hybrid_rerank":
+        pipeline += f":{retrieval_mode}"
     normalized = normalize(question)
     cache_status, result = "miss", None
     vector = None
+    passages = []
     with engine.begin() as conn:
         revision = row(conn, "SELECT revision FROM tenants WHERE id=:tenant FOR SHARE", tenant=tenant)["revision"]
         if allow_cache:
@@ -51,10 +55,11 @@ def ask(engine, tenant, question, prompt_version, provider, *, allow_cache=True)
             if found:
                 result, cache_status = found["response"], "exact"
     if result is None:
-        vector = provider.embed([question], query=True)[0]
+        if retrieval_mode != "lexical" or allow_cache:
+            vector = provider.embed([question], query=True)[0]
         with engine.begin() as conn:
             revision = row(conn, "SELECT revision FROM tenants WHERE id=:tenant FOR SHARE", tenant=tenant)["revision"]
-            if allow_cache:
+            if allow_cache and semantic_cache:
                 candidates = rows(conn, """SELECT response,question,1-(embedding <=> CAST(:vector AS vector)) AS similarity
                     FROM answer_cache WHERE tenant_id=:tenant AND revision=:revision AND pipeline=:pipeline
                     ORDER BY embedding <=> CAST(:vector AS vector) LIMIT 5""", tenant=tenant, revision=revision, pipeline=pipeline, vector=vector_text(vector))
@@ -63,7 +68,7 @@ def ask(engine, tenant, question, prompt_version, provider, *, allow_cache=True)
                         result, cache_status = candidate["response"], "semantic"
                         break
             if result is None:
-                passages = retrieve(conn, tenant, question, vector, signature)
+                passages = retrieve(conn, tenant, question, vector, signature, mode=retrieval_mode)
         if result is None:
             claims = provider.generate(question, passages, prompt_version) if passages else []
             result = validated_answer(claims, passages)
@@ -86,5 +91,10 @@ def ask(engine, tenant, question, prompt_version, provider, *, allow_cache=True)
     for name in ("input_tokens", "output_tokens", "embedding_tokens"):
         TOKENS.labels(name).inc(getattr(usage, name))
     COST.inc(cost)
-    return {**result, "pipeline": pipeline, "cache": cache_status, "corpus_revision": revision, "latency_ms": elapsed,
-            "usage": {"input_tokens": usage.input_tokens, "output_tokens": usage.output_tokens, "embedding_tokens": usage.embedding_tokens, "cost_usd": cost}}
+    response = {**result, "pipeline": pipeline, "cache": cache_status, "corpus_revision": revision, "latency_ms": elapsed,
+                "usage": {"input_tokens": usage.input_tokens, "output_tokens": usage.output_tokens, "embedding_tokens": usage.embedding_tokens,
+                          "generation_calls": usage.generation_calls, "embedding_calls": usage.embedding_calls, "embedded_texts": usage.embedded_texts,
+                          "cost_usd": cost}}
+    if include_retrieval_details:
+        response["retrieved_passages"] = passages
+    return response

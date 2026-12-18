@@ -18,6 +18,8 @@ class Settings:
     input_cost: float = 0
     output_cost: float = 0
     embedding_cost: float = 0
+    # Internal evaluation override allows embeddings and generation to be ablated independently.
+    embedding_mode: str | None = None
 
     @classmethod
     def from_env(cls):
@@ -45,7 +47,11 @@ class Settings:
         return settings
 
     @property
+    def embedding_provider(self):
+        return self.embedding_mode or self.model_mode
+
+    @property
     def model_signature(self):
-        if self.model_mode == "offline":
+        if self.embedding_provider == "offline":
             return "offline-hash-v1"
         return f"gemini:{self.embedding_model}:768:v1"

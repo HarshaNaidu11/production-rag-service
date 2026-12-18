@@ -179,3 +179,84 @@ The API container was rebuilt with the UI. Browser testing used a disposable syn
 
 
 The student also requested a more restrained, task-specific visual style. A follow-up revision simplified the sign-in page and workspace chrome, changed the summary cards into a compact metrics table, removed decorative navigation glyphs, and replaced the evaluation progress cards with a comparative table of actual measured results and expandable per-case details. Browser verification completed the offline benchmark with both configurations displayed in the comparison table and generated a grounded live Gemini answer from a disposable incident handbook. A phone-sized view showed no page-level horizontal overflow. Test data was removed, and the live API remained healthy in Gemini mode.
+
+## 11. Independent methodology evaluation
+
+The student requested isolated evaluations after the initial combined chunking/prompt experiment. This update establishes a single production control and changes one factor per cold-query variant. The evaluation consists of a larger synthetic corpus with seven policy documents, including administrative background text, contradictory fictional training policies and an obsolete proposal. Six answerable questions have an expected source title and answer phrase. Two unsupported questions test whether the system abstains. Each variant repeats those same eight cases, suppresses answer caching, and uses the same top-five retrieval limit. The benchmark uses temporary evaluation tenants and deletes them in a finally block, preserving ordinary workspaces and their documents.
+
+| Experiment | Direct reference | Controlled change |
+|---|---|---|
+| Production control | — | Compact 700/100 chunks, whitespace-aware boundaries, hybrid reciprocal rank fusion and query-coverage reranking, strict prompt, native Gemini embedding and generation |
+| Lexical only | Control | PostgreSQL full-text scoring alone |
+| Dense only | Control | Cosine rank alone |
+| Hybrid RRF | Control | Remove the reranker |
+| Larger chunks | Control | Increase chunk size to 1,400 with overlap still 100 |
+| Expanded overlap | Larger chunks | Increase overlap from 100 to 200 at the same 1,400 size |
+| No overlap | Control | Remove overlap from 700-character chunks |
+| Fixed boundary | Control | Disable whitespace-aware splitting at 700/100 |
+| Baseline prompt | Control | Remove the strict evidence instructions |
+| Local hashed embeddings | Control | Replace native embeddings with local hashed features while retaining Gemini generation |
+| Local extractive generation | Control | Replace Gemini generation with the local extractive algorithm while retaining native embeddings |
+
+The lexical-only cold path avoids an unnecessary query embedding. The two model settings can be varied independently because embedding signatures control indexed documents and cache namespaces. The evaluator reuses each indexed corpus across comparisons sharing its chunking and embedding configuration. Offline runs use hashed embeddings and extractive generation throughout, so the prompt and two provider comparisons are explicitly skipped in that mode.
+
+The evaluator now records document recall@5, passage-level evidence recall@5, reciprocal rank of the first supporting passage, labeled citation accuracy, answer-and-evidence correctness, unsupported-question abstention, p50 and nearest-rank p95 latency, reported tokens, successful generation and embedding calls, estimated cost, chunk count and indexing time. Document recall alone can hide failure to retrieve the correct passage of a document. The correctness proxy requires the labeled phrase in both the answer and an appropriate citation. It measures defined labels and does not establish general semantic entailment.
+
+The cache experiment uses three answerable anchors. Each policy primes the anchors, then repeats each question exactly and with a polite near-duplicate, giving six timed replay cases. The three policies are disabled, exact-only, and exact plus semantic. Priming is separately measured. The production semantic policy retains the 0.97 cosine threshold and existing similarity safeguards. Exact cache hits bypass both embedding and generation, while semantic hits require an embedding and bypass generation.
+
+The citation experiment passes ten labeled candidate claims through a structural nonempty-field filter and the actual source-provenance validator. Probes include unknown sources, fabricated quotations, quotations from the wrong source, missing/oversized/short quotations and an authentic quotation paired with a misleading claim. The last probe exposes an existing limitation of exact substring validation.
+
+The dashboard now organizes these comparisons into quality, latency/resource usage, case-level evidence, paired cache analysis and citation validation. The saved report selector includes published synthetic reference reports and tenant-specific historical runs. A methodology filter narrows the tables, and the suite selector allows focused reruns. CLI `--suite` selects the same experiments. Live benchmark requests are paced outside the measured query timing to respect provider request limits. Following a transient provider failure during the first attempt, a fingerprinted atomic JSON checkpoint and bounded evaluation-level retry were implemented so completed variants can be reused. The checkpoint should remain in the same running container until the benchmark completes.
+
+### Offline measurements
+
+| Variant | Document / evidence R@5 | Evidence MRR | Citation accuracy | Correct | p95 ms |
+|---|---:|---:|---:|---:|---:|
+| Production control | 100 / 100% | 1.000 | 85.7% | 7/8 | 22 |
+| Lexical only | 100 / 100% | 0.917 | 71.4% | 6/8 | 20 |
+| Dense only | 100 / 100% | 0.917 | 71.4% | 6/8 | 47 |
+| Fusion, no reranker | 100 / 100% | 0.917 | 71.4% | 6/8 | 18 |
+| Larger chunks | 100 / 100% | 1.000 | 71.4% | 6/8 | 27 |
+| Expanded overlap | 100 / 100% | 1.000 | 71.4% | 6/8 | 16 |
+| No overlap | 100 / 100% | 0.806 | 71.4% | 6/8 | 23 |
+| Fixed boundary | 100 / 100% | 0.917 | 71.4% | 6/8 | 35 |
+
+The offline control obtained the most correct answers and the highest citation accuracy in this run. All eight configurations retrieved the labeled document and passage for each answerable case. Each abstained on one of two unsupported cases. Exact-only caching hit three of six replays, while the semantic policy hit all six (three exact and three semantic). All three policies answered six of six replay probes correctly. These runs used zero remote generation calls. The citation validator achieved 90% accuracy, 66.7% precision and 100% recall (one false accept), compared with 40% accuracy, 25% precision and 100% recall (six false accepts) for structural checks. The outstanding false accept paired an authentic quote with an inconsistent paraphrase. All 12 local unit and integration tests passed.
+
+The corpus is intentionally small and controlled. Equal-score ranking uses database identifiers as tie-breakers, so newly indexed corpora may rank tied passages differently. Provider output and latency can vary, and the evidence-phrase label may miss correct paraphrases. These measurements support conclusions about this particular workload. Exact-quote checks do not guarantee that a claim follows from its quote. Full case evidence and timing are retained in the published JSON reports.
+
+### Live Gemini cold-query measurements
+
+The live benchmark used `gemini-3.5-flash-lite` for answer generation and `gemini-embedding-001` with 768 dimensions for vector retrieval. The table reports the actual completed eight-case runs. All variants retrieved the expected document and evidence for all six answerable cases.
+
+| Variant | Evidence MRR | Citation accuracy | Correct | p95 ms | Input tokens | Generation / query embedding calls |
+|---|---:|---:|---:|---:|---:|---:|
+| Production control | 0.917 | 100% | 8/8 | 14,558 | 10,290 | 8 / 8 |
+| Lexical only | 0.806 | 100% | 8/8 | 22,393 | 9,138 | 8 / 0 |
+| Dense only | 0.833 | 100% | 8/8 | 12,543 | 10,322 | 8 / 8 |
+| Fusion, no reranker | 0.806 | 100% | 8/8 | 6,875 | 10,299 | 8 / 8 |
+| Larger chunks | 1.000 | 100% | 8/8 | 6,175 | 13,264 | 8 / 8 |
+| Expanded overlap | 1.000 | 100% | 8/8 | 39,364 | 13,358 | 8 / 8 |
+| No overlap | 0.833 | 100% | 8/8 | 27,484 | 10,098 | 8 / 8 |
+| Fixed boundary | 0.917 | 100% | 8/8 | 6,388 | 10,223 | 8 / 8 |
+| Baseline prompt | 0.917 | 100% | 8/8 | 13,805 | 10,042 | 8 / 8 |
+| Hashed embeddings | 0.917 | 100% | 8/8 | 14,552 | 10,155 | 8 / 0 |
+| Extractive generation | 0.917 | 71.4% | 6/8 | 753 | 0 | 0 / 8 |
+
+Hybrid reranking increased evidence MRR from 0.806 for fusion alone to 0.917 in the production control. Lexical search saved all eight query embedding calls and dense retrieval improved the relative ranking compared with lexical search. Larger chunks improved MRR to 1.000 with about 29% more generation input tokens and seven indexed chunks versus seventeen. Each document fit within the 1,400-character chunk size in these runs, so increasing overlap from 100 to 200 at that size did not alter the indexed chunks. The six answerable retrieval cases showed an effective overlap comparison at 700 characters, where disabling overlap reduced MRR from 0.917 to 0.833 and produced fourteen chunks. The baseline prompt and hashed embedding variant matched the control on the small labeled sample, and fixed boundaries also tied its live quality metrics. The extractive alternative reduced accuracy to 75% and was far faster, even while retaining native embeddings. Each live generative variant correctly abstained on both unsupported queries.
+
+These p95 measurements are the slowest of eight observations for each variant, and provider response times varied substantially across requests. The large p95 differences between configurations therefore cannot establish an intrinsic latency ordering. Input-token usage, successful provider calls, index size, and evidence ranks offer more directly attributable comparisons. The existing production defaults are retained pending a larger benchmark with longer documents, more paraphrases and a broader range of realistic questions.
+
+### Live cache measurements
+
+| Policy | Exact / semantic hits | Correct replays | p50 ms | p95 ms | Generation calls | Embedding calls |
+|---|---:|---:|---:|---:|---:|---:|
+| Disabled | 0 / 0 | 6/6 | 5,521.5 | 18,322 | 6 | 6 |
+| Exact only | 3 / 0 | 6/6 | 1,020.5 | 4,489 | 3 | 3 |
+| Exact and semantic | 3 / 3 | 6/6 | 327 | 1,212 | 0 | 3 |
+
+Every policy used three priming generation calls, excluded from replay counts. The exact and semantic cache eliminated all six replay generation calls and half of replay embedding calls while producing six correct answers. Its measured replay p95 was 93.4% lower than the disabled policy in this run. This result applies to the deliberately conservative near-duplicate workload. The validation experiment reproduced the offline results. The configured estimated cost was zero for all variants, reflecting the local free-tier rates. Spending comparisons should use measured successful calls and tokens when prices are zero.
+
+Complete measured reports: [live Gemini](../app/benchmarks/ablation-gemini.json) and [offline](../app/benchmarks/ablation-offline.json). The dashboard includes both as reference reports and retains prior workspace-specific evaluations. The JSON files contain individual results for every question, citation validation probe and cache replay.
+
+Final verification rebuilt the Docker API in Gemini mode with both complete reference reports. The authenticated reference endpoint returned 11 live variants, eight offline variants, three cache policies and ten validation probes per report. A focused validation API run persisted successfully. Browser testing verified the selected Gemini report, visible quality and resource tables, cache and validation filters, and the offline report switch. The disposable verification workspace was deleted. The API, PostgreSQL and Redis were healthy, and Grafana and Prometheus remained running.
