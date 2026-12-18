@@ -169,3 +169,10 @@ Start at `app/main.py` for API contracts and dependencies, then `app/auth.py` an
 ## 9. Deployment scope
 
 The selected deployment is a local Docker environment. The service handles plain text and Markdown-like text ingestion, and requires a model key to generate live Gemini answers. Full-text and exact vector ranking are appropriate for the bounded local corpus; large-scale deployment should benchmark index tuning and approximate retrieval. The evaluation is small and synthetic. A hosted HTTPS ingress, enterprise identity integration, continuous remote rollout, richer document formats, robust distributed background ingestion, larger independent evaluations and learned rerankers would be separate future improvements.
+
+
+## 10. Dashboard design update
+
+The student requested a more polished, organized visual interface. Atlas was redesigned with a light ivory/slate surface, deep navy navigation, indigo accents, green success states, clear typography, responsive metric cards and a persistent light/dark theme switch. The workspace uses a dedicated sidebar, an organized query and answer layout with readable citations, a document indexing form and indexed document table, prominent evaluation actions, and a focused observability view. Desktop layouts organize questions/answers and document indexing/library side by side when space permits. The mobile layout uses a scrollable navigation row and contained tables; visual checks at a 390-pixel viewport confirmed no page-level horizontal overflow. The sign-in form becomes a compact single card on narrow devices.
+
+The API container was rebuilt with the UI. Browser testing used a disposable synthetic workspace and verified the Gemini answer for 24 paid leave days, exact source citation, an exact cache hit after redeployment (11 ms), evaluation-card rendering, library navigation and both themes. The offline benchmark completed from the redesigned dashboard. The disposable workspace and its reports were removed. The deployed health endpoint reported Gemini mode and retained the application's PostgreSQL storage.
