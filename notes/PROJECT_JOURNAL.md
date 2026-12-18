@@ -124,6 +124,10 @@ The two evaluated configurations change chunking and prompt together. They compa
 10. **Evaluation and observability.** Saved the complete offline comparison as `evaluation-offline.json`. Both variants retrieved the expected source for all four answerable questions and correctly abstained from the fifth. Prometheus reported its API scrape target `up`. Grafana 12.1.1 reported a healthy database and the provisioned dashboard contained seven panels; the Prometheus API returned six HTTP request metric series at verification time.
 11. **Browser validation.** Signed in through the deployed browser dashboard with a disposable test workspace, indexed a synthetic office policy, queried its weekday access time, and received an answer with exact quoted source and character offsets. Ran the offline evaluation through the Evaluation lab and verified both comparison cards. During this review, the sign-out behavior was improved to clear workspace-specific answers, citations, documents, evaluation results, form inputs and metrics from browser memory and reject responses from obsolete sessions. The test workspace was isolated from user data.
 12. **Source publication and CI.** Rebuilt and verified the final local containers, removed the disposable UI workspace, and pushed the initial implementation and measurement artifacts to the private repository's `main` branch at `aea3181`. The independent [GitHub Actions test and container smoke workflow](https://github.com/HarshaNaidu11/production-rag-service/actions/runs/50278048902) completed successfully in 1m 23s and uploaded the offline evaluation artifact.
+13. **Live Gemini activation.** The student entered a new Gemini key locally and selected `MODEL_MODE=gemini`. The API container was recreated with that configuration while its PostgreSQL and Redis volumes remained in place. The database migration exited successfully, the API, PostgreSQL and Redis health checks passed, and `/health` reported `gemini` mode. The live HTTP smoke test called the native Gemini Embedding 001 API during document ingestion and question embedding, retrieved the supporting passage, and generated an answer with Gemini 3.5 Flash-Lite. It correctly answered that domestic lodging reimbursement is capped at $80 per night and cited the exact sentence from the uploaded policy. The fresh request took 1,432 ms with 264 input tokens and 71 output tokens. An exact repeat took 11 ms and reused the answer and citation without another generation request. The temporary workspace was removed.
+14. **Live evaluation.** The complete evaluation ran against the configured native Gemini generation and embedding APIs using a separate synthetic corpus for each variant. Both configurations answered every labeled question correctly, retrieved the expected document for every answerable question, cited the correct evidence and abstained on the unsupported Wi-Fi password question. Eight labeled citations across the two variants were correct. The complete case-level report was saved to `evaluation-gemini.json`. No user documents or credentials appear in the report.
+15. **Provider reliability.** A subsequent live HTTP evaluation attempt received a Gemini HTTP 503, which the API surfaced as a controlled HTTP 502. The provider adapter was improved to retry selected transient HTTP status codes and connection failures up to three attempts, with exponential delays and support for short `Retry-After` values. A provider-requested delay longer than 15 seconds, permanent authorization errors and ambiguous read failures surface an error rather than retrying indefinitely. Two focused regression tests verified the retry sequence, delay handling and permanent-error behavior. The updated service was rebuilt in Docker and all ten automated tests passed.
+16. **Live evaluation API and persistence.** The deployed `POST /api/evaluations` then completed in Gemini mode with HTTP 201 in a disposable workspace. `GET /api/evaluations` returned HTTP 200 with the identical persisted report. The two configurations again scored 100% on all three labeled benchmark metrics. Their independent p95 measurements were 2,136 ms and 4,274 ms. The workspace was removed and verification was saved to [smoke-gemini-evaluation-api.json](../smoke-gemini-evaluation-api.json). This establishes that the dashboard's evaluation backend operates with the real model and persists its result.
 
 ## 6.1 Saved offline results
 
@@ -136,7 +140,23 @@ The two evaluated configurations change chunking and prompt together. They compa
 | p95 latency | 28 ms | 26 ms |
 | Query estimated cost | $0 | $0 |
 
-These are the measured values from the small deterministic offline corpus. In offline mode the answer generator extracts source sentences and does not call a model or consume provider tokens. The live Gemini contract is covered by a mocked test, with actual model deployment and benchmark verifying the external provider once the student configures their new key. See [evaluation-offline.json](../evaluation-offline.json) and [smoke-offline.json](../smoke-offline.json).
+These are the measured values from the small deterministic offline corpus. In offline mode the answer generator extracts source sentences and does not call a model or consume provider tokens. See [evaluation-offline.json](../evaluation-offline.json) and [smoke-offline.json](../smoke-offline.json).
+
+## 6.2 Saved live Gemini results
+
+| Metric | Compact / baseline | Expanded / strict |
+|---|---:|---:|
+| Cases correct | 5/5 | 5/5 |
+| Recall@5 | 100% | 100% |
+| Citation accuracy | 100% (4/4) | 100% (4/4) |
+| Faithfulness proxy | 100% | 100% |
+| p50 latency | 1,404 ms | 1,626 ms |
+| p95 latency | 1,822 ms | 2,659 ms |
+| Generation input tokens | 6,340 | 8,354 |
+| Generation output tokens | 386 | 374 |
+| Estimated ingestion and query cost with configured rates | $0 | $0 |
+
+The compact configuration achieved the same labeled accuracy with fewer input tokens and lower measured latency in this run. Both variants change chunking and prompt, so this comparison evaluates the combined configurations on five cases. The free-tier cost estimate is based on locally configured zero prices. The embedding provider did not report token usage, which the reports represent with zero embedding tokens. See [evaluation-gemini.json](../evaluation-gemini.json) and [smoke-gemini.json](../smoke-gemini.json).
 
 ## 7. Operations and troubleshooting
 

@@ -4,6 +4,9 @@ import hashlib
 import json
 import math
 import re
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
+from time import sleep
 
 import httpx
 
@@ -58,13 +61,32 @@ class Provider:
         self.client.close()
 
     def post(self, endpoint, payload):
-        try:
-            response = self.client.post(endpoint, json=payload)
-            response.raise_for_status()
-            return response.json()
-        except (httpx.HTTPError, ValueError) as error:
-            status = error.response.status_code if isinstance(error, httpx.HTTPStatusError) else "unavailable"
-            raise ModelError(f"Model provider returned {status}") from None
+        for attempt in range(3):
+            delay = 2 ** attempt
+            try:
+                response = self.client.post(endpoint, json=payload)
+                response.raise_for_status()
+                return response.json()
+            except httpx.HTTPStatusError as error:
+                status = error.response.status_code
+                retryable = status in {429, 500, 502, 503, 504}
+                retry_after = error.response.headers.get("Retry-After")
+                if retry_after:
+                    try:
+                        seconds = int(retry_after)
+                    except ValueError:
+                        try:
+                            seconds = (parsedate_to_datetime(retry_after) - datetime.now(timezone.utc)).total_seconds()
+                        except (TypeError, ValueError, OverflowError):
+                            seconds = 0
+                    delay = max(delay, seconds)
+            except (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout):
+                status, retryable = "unavailable", True
+            except (httpx.HTTPError, ValueError):
+                raise ModelError("Model provider returned unavailable") from None
+            if not retryable or attempt == 2 or delay > 15:
+                raise ModelError(f"Model provider returned {status}") from None
+            sleep(delay)
 
     def embed(self, texts, *, query=False):
         if self.settings.model_mode == "offline":

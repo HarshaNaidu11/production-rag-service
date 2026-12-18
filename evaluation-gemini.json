@@ -1,0 +1,347 @@
+{
+  "method": "Synthetic labeled QA; exact expected answer and supporting quote proxy for faithfulness; no LLM judge. Cache disabled.",
+  "variants": [
+    {
+      "chunk_version": "compact",
+      "prompt_version": "baseline",
+      "mode": "gemini",
+      "recall_at_5": 1.0,
+      "citation_accuracy": 1.0,
+      "faithfulness_proxy": 1.0,
+      "p50_ms": 1404,
+      "p95_ms": 1822,
+      "query_cost_usd": 0.0,
+      "ingestion_cost_usd": 0.0,
+      "input_tokens": 6340,
+      "output_tokens": 386,
+      "cases": [
+        {
+          "question": "What is the domestic lodging reimbursement limit per night?",
+          "expected_source": "Travel policy",
+          "expected_phrase": "$80",
+          "answer": "Employees can claim up to $80 per night for domestic lodging. [1]",
+          "citations": [
+            {
+              "number": 1,
+              "chunk_id": "1f3ec60e-2ba5-4b1a-ab0f-6ba6616ad843",
+              "document_id": "019969bb-7962-4ebb-81ea-ec22789157ba",
+              "title": "Travel policy",
+              "quote": "Employees may claim up to $80 per night for domestic lodging.",
+              "start_offset": 1046,
+              "end_offset": 1107
+            }
+          ],
+          "retrieved_titles": [
+            "Travel policy",
+            "Moonbase distraction",
+            "Travel policy",
+            "Moonbase distraction",
+            "Incident handbook"
+          ],
+          "retrieval_hit": true,
+          "correct": true,
+          "correct_citations": 1,
+          "citation_count": 1,
+          "latency_ms": 1822,
+          "input_tokens": 1263,
+          "output_tokens": 98,
+          "embedding_tokens": 0,
+          "cost_usd": 0.0
+        },
+        {
+          "question": "When must the on-call engineer be paged for a severity-one incident?",
+          "expected_source": "Incident handbook",
+          "expected_phrase": "5 minutes",
+          "answer": "For a severity-one incident, the on-call engineer must be paged within 5 minutes. [1]",
+          "citations": [
+            {
+              "number": 1,
+              "chunk_id": "1839b58b-da7b-4063-9d92-5a9f50242391",
+              "document_id": "daf8c8aa-ec62-49c5-8f22-eec8421b8c4f",
+              "title": "Incident handbook",
+              "quote": "For a severity-one incident, page the on-call engineer within 5 minutes.",
+              "start_offset": 1046,
+              "end_offset": 1118
+            }
+          ],
+          "retrieved_titles": [
+            "Incident handbook",
+            "Travel policy",
+            "Incident handbook",
+            "Data retention",
+            "Travel policy"
+          ],
+          "retrieval_hit": true,
+          "correct": true,
+          "correct_citations": 1,
+          "citation_count": 1,
+          "latency_ms": 1484,
+          "input_tokens": 1289,
+          "output_tokens": 113,
+          "embedding_tokens": 0,
+          "cost_usd": 0.0
+        },
+        {
+          "question": "How long are production audit logs retained?",
+          "expected_source": "Data retention",
+          "expected_phrase": "180 days",
+          "answer": "Production audit logs are retained for 180 days. [1]",
+          "citations": [
+            {
+              "number": 1,
+              "chunk_id": "4e7593fa-c718-4709-aafe-a5b0a7908530",
+              "document_id": "9714ecff-70a1-43ef-bca1-12fe6422d5df",
+              "title": "Data retention",
+              "quote": "Production audit logs are retained for 180 days.",
+              "start_offset": 1046,
+              "end_offset": 1094
+            }
+          ],
+          "retrieved_titles": [
+            "Data retention",
+            "Travel policy",
+            "Incident handbook",
+            "Moonbase distraction",
+            "Incident handbook"
+          ],
+          "retrieval_hit": true,
+          "correct": true,
+          "correct_citations": 1,
+          "citation_count": 1,
+          "latency_ms": 1131,
+          "input_tokens": 1278,
+          "output_tokens": 71,
+          "embedding_tokens": 0,
+          "cost_usd": 0.0
+        },
+        {
+          "question": "What is the deadline for filing reimbursement requests after travel?",
+          "expected_source": "Travel policy",
+          "expected_phrase": "30 days",
+          "answer": "Reimbursement requests must be filed within 30 days after travel. [1]",
+          "citations": [
+            {
+              "number": 1,
+              "chunk_id": "1f3ec60e-2ba5-4b1a-ab0f-6ba6616ad843",
+              "document_id": "019969bb-7962-4ebb-81ea-ec22789157ba",
+              "title": "Travel policy",
+              "quote": "Reimbursement requests must be filed within 30 days after travel.",
+              "start_offset": 1154,
+              "end_offset": 1219
+            }
+          ],
+          "retrieved_titles": [
+            "Travel policy",
+            "Travel policy",
+            "Moonbase distraction",
+            "Moonbase distraction",
+            "Data retention"
+          ],
+          "retrieval_hit": true,
+          "correct": true,
+          "correct_citations": 1,
+          "citation_count": 1,
+          "latency_ms": 1404,
+          "input_tokens": 1272,
+          "output_tokens": 100,
+          "embedding_tokens": 0,
+          "cost_usd": 0.0
+        },
+        {
+          "question": "What is the office Wi-Fi password?",
+          "expected_source": null,
+          "expected_phrase": null,
+          "answer": "I could not find sufficient evidence in your documents.",
+          "citations": [],
+          "retrieved_titles": [
+            "Travel policy",
+            "Moonbase distraction",
+            "Incident handbook",
+            "Travel policy",
+            "Incident handbook"
+          ],
+          "retrieval_hit": null,
+          "correct": true,
+          "correct_citations": 0,
+          "citation_count": 0,
+          "latency_ms": 995,
+          "input_tokens": 1238,
+          "output_tokens": 4,
+          "embedding_tokens": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    },
+    {
+      "chunk_version": "expanded",
+      "prompt_version": "strict",
+      "mode": "gemini",
+      "recall_at_5": 1.0,
+      "citation_accuracy": 1.0,
+      "faithfulness_proxy": 1.0,
+      "p50_ms": 1626,
+      "p95_ms": 2659,
+      "query_cost_usd": 0.0,
+      "ingestion_cost_usd": 0.0,
+      "input_tokens": 8354,
+      "output_tokens": 374,
+      "cases": [
+        {
+          "question": "What is the domestic lodging reimbursement limit per night?",
+          "expected_source": "Travel policy",
+          "expected_phrase": "$80",
+          "answer": "Employees may claim up to $80 per night for domestic lodging. [1]",
+          "citations": [
+            {
+              "number": 1,
+              "chunk_id": "27ea2f0e-394a-4869-8505-f643b6c51404",
+              "document_id": "542b567a-4cb5-44a5-a0ab-840cae217649",
+              "title": "Travel policy",
+              "quote": "Employees may claim up to $80 per night for domestic lodging.",
+              "start_offset": 1046,
+              "end_offset": 1107
+            }
+          ],
+          "retrieved_titles": [
+            "Travel policy",
+            "Moonbase distraction",
+            "Travel policy",
+            "Moonbase distraction",
+            "Incident handbook"
+          ],
+          "retrieval_hit": true,
+          "correct": true,
+          "correct_citations": 1,
+          "citation_count": 1,
+          "latency_ms": 1075,
+          "input_tokens": 1552,
+          "output_tokens": 77,
+          "embedding_tokens": 0,
+          "cost_usd": 0.0
+        },
+        {
+          "question": "When must the on-call engineer be paged for a severity-one incident?",
+          "expected_source": "Incident handbook",
+          "expected_phrase": "5 minutes",
+          "answer": "For a severity-one incident, page the on-call engineer within 5 minutes. [1]",
+          "citations": [
+            {
+              "number": 1,
+              "chunk_id": "603c04bf-fb90-4cb0-a739-5024be4c6923",
+              "document_id": "664a910a-9948-455b-a249-c375993344d0",
+              "title": "Incident handbook",
+              "quote": "For a severity-one incident, page the on-call engineer within 5 minutes.",
+              "start_offset": 1046,
+              "end_offset": 1118
+            }
+          ],
+          "retrieved_titles": [
+            "Incident handbook",
+            "Travel policy",
+            "Incident handbook",
+            "Data retention",
+            "Travel policy"
+          ],
+          "retrieval_hit": true,
+          "correct": true,
+          "correct_citations": 1,
+          "citation_count": 1,
+          "latency_ms": 1304,
+          "input_tokens": 1685,
+          "output_tokens": 87,
+          "embedding_tokens": 0,
+          "cost_usd": 0.0
+        },
+        {
+          "question": "How long are production audit logs retained?",
+          "expected_source": "Data retention",
+          "expected_phrase": "180 days",
+          "answer": "Production audit logs are retained for 180 days. [1]",
+          "citations": [
+            {
+              "number": 1,
+              "chunk_id": "3fdfb17d-9044-4851-90f1-fdd42d99c45c",
+              "document_id": "9f1206f8-8678-42d5-9b9b-edbad9c3e679",
+              "title": "Data retention",
+              "quote": "Production audit logs are retained for 180 days.",
+              "start_offset": 1046,
+              "end_offset": 1094
+            }
+          ],
+          "retrieved_titles": [
+            "Data retention",
+            "Incident handbook",
+            "Travel policy",
+            "Moonbase distraction",
+            "Data retention"
+          ],
+          "retrieval_hit": true,
+          "correct": true,
+          "correct_citations": 1,
+          "citation_count": 1,
+          "latency_ms": 2659,
+          "input_tokens": 1662,
+          "output_tokens": 97,
+          "embedding_tokens": 0,
+          "cost_usd": 0.0
+        },
+        {
+          "question": "What is the deadline for filing reimbursement requests after travel?",
+          "expected_source": "Travel policy",
+          "expected_phrase": "30 days",
+          "answer": "Reimbursement requests must be filed within 30 days after travel. [1]",
+          "citations": [
+            {
+              "number": 1,
+              "chunk_id": "27ea2f0e-394a-4869-8505-f643b6c51404",
+              "document_id": "542b567a-4cb5-44a5-a0ab-840cae217649",
+              "title": "Travel policy",
+              "quote": "Reimbursement requests must be filed within 30 days after travel.",
+              "start_offset": 1154,
+              "end_offset": 1219
+            }
+          ],
+          "retrieved_titles": [
+            "Travel policy",
+            "Travel policy",
+            "Moonbase distraction",
+            "Moonbase distraction",
+            "Data retention"
+          ],
+          "retrieval_hit": true,
+          "correct": true,
+          "correct_citations": 1,
+          "citation_count": 1,
+          "latency_ms": 1626,
+          "input_tokens": 1666,
+          "output_tokens": 104,
+          "embedding_tokens": 0,
+          "cost_usd": 0.0
+        },
+        {
+          "question": "What is the office Wi-Fi password?",
+          "expected_source": null,
+          "expected_phrase": null,
+          "answer": "I could not find sufficient evidence in your documents.",
+          "citations": [],
+          "retrieved_titles": [
+            "Travel policy",
+            "Moonbase distraction",
+            "Travel policy",
+            "Data retention",
+            "Incident handbook"
+          ],
+          "retrieval_hit": null,
+          "correct": true,
+          "correct_citations": 0,
+          "citation_count": 0,
+          "latency_ms": 1825,
+          "input_tokens": 1789,
+          "output_tokens": 9,
+          "embedding_tokens": 0,
+          "cost_usd": 0.0
+        }
+      ]
+    }
+  ]
+}

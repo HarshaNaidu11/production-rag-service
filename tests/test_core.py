@@ -1,10 +1,11 @@
 import unittest
+from unittest.mock import patch
 import httpx
 import jwt
 
 from app.auth import decode_token, hash_password, issue_token, verify_password
 from app.config import Settings
-from app.model import Provider, offline_embedding, vector_text
+from app.model import ModelError, Provider, offline_embedding, vector_text
 from app.retrieval import chunk_document, safe_similarity
 from app.service import validated_answer
 
@@ -70,3 +71,26 @@ class CoreTests(unittest.TestCase):
             self.assertEqual(provider.generate("limit",[],"strict")[0]["claim"],"$80")
             self.assertEqual(provider.usage.input_tokens,12)
             self.assertEqual(provider.usage.output_tokens,10)
+
+    def test_provider_retries_transient_status_and_honors_retry_after(self):
+        settings = Settings("unused", "unused", "unused", "unused", model_mode="gemini", gemini_key="test-only")
+        responses = iter([httpx.Response(503), httpx.Response(429, headers={"Retry-After":"5"}), httpx.Response(200, json={"ok":True})])
+        client = httpx.Client(base_url="https://example.invalid/", transport=httpx.MockTransport(lambda _: next(responses)))
+        with Provider(settings,client) as provider, patch("app.model.sleep") as delay:
+            self.assertEqual(provider.post("test",{}),{"ok":True})
+            self.assertEqual([call.args[0] for call in delay.call_args_list],[1,5])
+
+    def test_provider_does_not_retry_permanent_error_or_long_quota_delay(self):
+        settings = Settings("unused", "unused", "unused", "unused", model_mode="gemini", gemini_key="test-only")
+        for status, headers in [(401,{}),(429,{"Retry-After":"60"})]:
+            with self.subTest(status=status), patch("app.model.sleep") as delay:
+                requests = []
+                def respond(request):
+                    requests.append(request)
+                    return httpx.Response(status, headers=headers)
+                client = httpx.Client(base_url="https://example.invalid/", transport=httpx.MockTransport(respond))
+                with Provider(settings,client) as provider:
+                    with self.assertRaisesRegex(ModelError,str(status)):
+                        provider.post("test",{})
+                self.assertEqual(len(requests),1)
+                delay.assert_not_called()

@@ -1,0 +1,24 @@
+{
+  "passed": true,
+  "post_status": 201,
+  "persisted_report": true,
+  "get_status": 200,
+  "variants": [
+    {
+      "chunk_version": "compact",
+      "prompt_version": "baseline",
+      "recall_at_5": 1.0,
+      "citation_accuracy": 1.0,
+      "faithfulness_proxy": 1.0,
+      "p95_ms": 2136
+    },
+    {
+      "chunk_version": "expanded",
+      "prompt_version": "strict",
+      "recall_at_5": 1.0,
+      "citation_accuracy": 1.0,
+      "faithfulness_proxy": 1.0,
+      "p95_ms": 4274
+    }
+  ]
+}
