@@ -1,0 +1,150 @@
+# Atlas — Production RAG Service engineering journal
+
+The second project in the portfolio sequence builds a production-style retrieval-augmented generation service. It focuses on the system-engineering problems AI teams encounter while shipping retrieval applications: scoped access, ingestion and indexing, retrieval quality, model cost, cache correctness, evaluation, monitoring and reproducible deployment. This journal describes the engineering decisions and the verified development milestones.
+
+## 1. Objective and project setup
+
+The student chose this project after completing Reviewbot. They requested a separate Downloads folder, a complete working implementation, Docker deployment, tests, evaluation, documentation and a private GitHub repository. The student selected a new Gemini API key for Project 2. The application also supports an offline mode so its full data and API flow is testable without relying on network or quota.
+
+- Local project: `C:\Users\nhars\Downloads\production-rag-service`
+- Source: [HarshaNaidu11/production-rag-service](https://github.com/HarshaNaidu11/production-rag-service)
+- Dashboard: [http://127.0.0.1:8003/](http://127.0.0.1:8003/)
+- Grafana: [http://127.0.0.1:3003/](http://127.0.0.1:3003/)
+- Prometheus: [http://127.0.0.1:9093/](http://127.0.0.1:9093/)
+
+The host already had a verified Docker Desktop/WSL environment from Project 1. This deployment uses its own project/network/volumes and different host ports so both applications can coexist. Local credentials are stored in `.env`, excluded by Git and the Docker build context. The folder was created in Downloads early so the student could enter the API key directly into it.
+
+## 2. Requirements and choices
+
+| Requirement | Implementation and rationale |
+|---|---|
+| Async-friendly HTTP backend | FastAPI with synchronous database and provider operations in its worker threadpool; easy typed API contracts. |
+| Multi-tenant document isolation | Database-backed tenant and user identity, mandatory scoped SQL, composite document/chunk foreign key, JWT and admin/reader roles. |
+| Database persistence | PostgreSQL 16 and pgvector store documents, chunk text, vectors, revision, query usage, and evaluations. Alembic initializes the schema. |
+| Hybrid retrieval | PostgreSQL full-text + cosine similarity combine complementary signals using reciprocal rank fusion. A query-coverage reranker prioritizes direct relevance. |
+| Embeddings and generation | Native Gemini support with explicit 768-dimensional embeddings and structured evidence claims; deterministic offline implementation for repeatable tests. |
+| Semantic caching | PostgreSQL cache keeps the original evidence with a revision and pipeline key. Redis supplies distributed rate limits. |
+| Observability | JSON HTTP logs, durable per-query metrics, Prometheus service metrics and provisioned Grafana panels. |
+| Deployment | Python 3.12 slim, Compose services, loopback host bindings, named volumes, non-root API user. |
+| Frontend | Responsive HTML/CSS/JS served by FastAPI with authentication, library, query, evaluation, monitoring and membership views. |
+| Evaluation | Reproducible comparison of two chunk/prompt pipelines, both using the same synthetic ground truth and bypassing cache. |
+| CI | GitHub Actions unit and PostgreSQL/Redis Compose integration tests, offline evaluation artifact. |
+
+The project uses an exact cosine ranking within the tenant-scoped candidate set, avoids approximate filtered-search loss at this dataset size, and defines a future HNSW index. PostgreSQL text search uses its native `ts_rank_cd` scoring instead of a dedicated BM25 dependency. The reranker is a deterministic query-coverage heuristic. This gives an understandable baseline that can later be compared against learned reranking.
+
+## 3. Architecture and lifecycle
+
+```mermaid
+flowchart TD
+    U[Browser] --> A[FastAPI]
+    A --> J[JWT verification and database role lookup]
+    J --> R[(Redis rate limit)]
+    J --> I[Admin document ingestion]
+    I --> CH[Chunk text and encode]
+    CH --> P[(Postgres pgvector)]
+    J --> Q[Question]
+    Q --> C[Exact cache]
+    C -->|hit| O[Answer and citations]
+    C -->|miss| E[Query embedding]
+    E --> S[Semantic cache]
+    S -->|hit| O
+    S -->|miss| H[Lexical and cosine candidate search]
+    H --> F[Rank fusion and coverage rerank]
+    F --> G[Gemini structured claims]
+    G --> V[Validate source ID and exact quote]
+    V --> O
+    O --> P
+    A --> M[Prometheus]
+    M --> GR[Grafana]
+```
+
+### Document ingestion
+
+1. The administrator submits title, text and chunking version. Inputs are bounded and checked for invalid text. The service checks the tenant's content hash to detect identical document submissions.
+2. The chunker creates preserving-source character ranges, preferring whitespace boundaries and overlapping successive windows. Compact uses 700 characters and 100 overlap, expanded uses 1,400 characters and 200 overlap.
+3. The embedding adapter sends the text chunks in batches of at most 32 for native Gemini document-purpose embeddings. Offline mode uses normalized, deterministic signed hash features. Both use 768 dimensions.
+4. After external work completes, a transaction locks the tenant row, checks duplicates again, and writes the document and all chunk vectors together. An identical document with a different chunking strategy or embedding model is reindexed under its existing ID. The corpus revision increases and answer-cache records are removed in the same transaction.
+5. Each chunk retains its tenant and document ID, ordinal, content and original character offsets. PostgreSQL automatically builds a generated English text-search vector.
+
+### Query and retrieval
+
+1. The API validates the JWT signature, registered issuer, audience and expiry, then confirms the current user and tenant in PostgreSQL. A Redis Lua fixed-window counter enforces tenant and endpoint-specific request limits.
+2. The query snapshots the tenant revision and checks exact normalized-query cache entries for the current pipeline signature. On a hit the persisted answer and citations are returned without model or embedding calls.
+3. For a miss, embed the question with the query retrieval task type. Check the nearest scoped cache candidates. A candidate requires 0.97 cosine similarity and conservative ordered-token, number and negation checks. A semantic hit skips generation, although a query embedding has been computed.
+4. If no safe hit, search English full-text ranks and exact cosine distance over that tenant and embedding model. Each branch selects up to 20 candidates. Reciprocal rank fusion adds `1/(60 + rank)` for each ranking, then query-term coverage adds a bounded second-stage reranking signal. Keep up to five passages.
+5. The model gets a bounded question and passage objects including chunk IDs and text. The strict prompt instructs it to make supported claims only, preserve qualifiers and return an empty array where the evidence is insufficient. The baseline prompt uses the common JSON format and evidence instructions.
+6. The API validates every model claim's source ID and quoted text. Quotes must occur exactly in the retrieved source chunk and satisfy length bounds. The answer joins accepted claims with numbered citations and source offsets. No accepted claims yields an abstention. Citation validation proves provenance of the quoted text, while claim entailment remains an evaluation concern.
+7. A result with citations may be cached only if its corpus revision is still current. The query run records latency, tokens, estimated cost, cache status, citation count and abstention. Prometheus updates bounded-cardinality counters and histograms. The dashboard exposes the current workspace's query history and results.
+
+### Persistence
+
+| Table | Meaning |
+|---|---|
+| `tenants` | Workspace identity and monotonically changing corpus revision. |
+| `users` | Unique normalized email, password hash, tenant and role. |
+| `documents` | Title, content, tenant, chunking version, content hash and embedding signature. |
+| `chunks` | Tenant/document constrained source passages, offsets, vector and generated text-search index. |
+| `answer_cache` | Tenant, revision, pipeline, exact/semantic key and answer/citation JSON. |
+| `query_runs` | Durable operational metadata and aggregate statistics per tenant. |
+| `evaluations` | JSON reports of benchmark runs associated with the initiating tenant. |
+
+The Alembic `001_initial` migration creates the vector extension, tables, foreign keys and indexes. The application executes parameterized SQL through SQLAlchemy. Source chunks have a composite foreign key `(tenant_id, document_id)` referencing the corresponding tenant-scoped document. All access paths identify the tenant from verified user membership, not from a caller-supplied body field.
+
+## 4. Authentication, isolation and operational limits
+
+Workspace registration requires a separately generated bootstrap token. Each workspace starts with an admin, who may add members as admin or reader. Passwords use random salts and scrypt. JWTs expire after two hours, and authorization rechecks the membership and role in the database. Readers can query and list documents and see their own tenant's usage. Admins can additionally ingest and delete documents, create members and run/read evaluation reports. Requests lacking valid authorization receive HTTP 401; forbidden role actions receive 403; deleting another tenant's document returns 404. Redis counters are incremented with an atomic Lua script and expire after 60 seconds. A failed Redis rate limiter returns 503.
+
+Rate limits default to 60 authenticated operations per minute per tenant, with stricter endpoint-specific limits for ingestion, questions and evaluation. Authentication calls are limited by source address. Body size is capped at 500,000 bytes (including streamed requests), document text at 50,000 characters and question text at 1,000 characters. Validation error bodies omit submitted credential inputs. The API emits JSON request records containing route templates, duration, status and HTTP method, avoiding prompts, secrets and document content. The local deployment uses loopback-only published ports; storage endpoints remain internal. Long-running services use named volumes and restart policies. Private documents sent to a live model leave the local environment, so provider selection and data privacy remain relevant.
+
+## 5. Evaluation design
+
+The benchmark is intentionally transparent. Four synthetic policy documents include distractor facts and repeated background administration material to produce multi-chunk corpora. There are four labeled answerable questions and a fifth unanswerable question. Examples include expense limits, severity-one incident response, and audit-log retention. Each comparison variant creates its own temporary tenant and indexes the complete corpus with its chunk configuration. Queries bypass the cache. Temporary tenants are deleted through a `finally` block after each variant; the initiating workspace receives only a report.
+
+| Metric | Calculation |
+|---|---|
+| Recall@5 | Fraction of answerable cases whose expected document appears among five retrieved chunks. |
+| Citation accuracy | Fraction of returned citations with both expected document title and expected evidence phrase. |
+| Faithfulness proxy | Fraction of all cases with the expected phrase and supporting citation, or proper abstention for the unanswerable question. |
+| p50/p95 latency | Median and nearest-rank p95 of question-pipeline durations. |
+| Cost estimate | Reported model token counts multiplied by configured prices per million, plus separately recorded ingestion cost. |
+
+The two evaluated configurations change chunking and prompt together. They compare end-to-end variants, so separate ablations would be needed to isolate the causal effect of each individual setting. The labeled faithfulness proxy is deliberately measurable and reproducible; it is not a human judgment of all possible paraphrases. Gemini's actual free-tier availability and usage reporting depend on the provider configuration. Missing embedding usage is represented by zero reported embedding tokens.
+
+## 6. Development timeline
+
+1. **Bootstrap.** Inspected the existing Docker environment and created an independent project structure. Chose the same core backend ecosystem as Project 1 for continuity, with PostgreSQL/pgvector, Redis, native Gemini and Compose.
+2. **Schema and auth.** Implemented the database migration, tenant-scoped membership and document relationships, JWT verification, scrypt password storage and role checks. Added rate limiting and isolated registration configuration.
+3. **AI pipeline.** Built the deterministic and native Gemini adapters, chunk boundaries, vector storage, scoped hybrid retrieval, rank fusion and reranking. Implemented structured claim generation, exact citation evidence checks, abstention and revision-scoped cache invalidation.
+4. **Application and dashboard.** Implemented endpoints for registration, login, workspace membership, document ingestion/delete, questions, aggregate usage and evaluations. Built a responsive browser dashboard with an evidence-based answer panel, document library, comparison cards, query observability and member creation.
+5. **Infrastructure.** Added Dockerfile, non-root app runtime, Compose migrations, PostgreSQL, Redis, FastAPI, Prometheus and Grafana. Provisioned the datasource and dashboard. Created a separate Downloads project and generated a secret `.env` without exposing secret values. Selected ports 8003, 3003 and 9093 to avoid conflicts with Reviewbot and default service ports.
+6. **Private repository.** Created `HarshaNaidu11/production-rag-service` as private with an initially empty history, as requested by the student.
+7. **Container bootstrap.** Docker Engine 29.8.0 responded. The initial Compose deployment pulled Prometheus and Grafana images, built the API and migration images, initialized four persistent volumes and the project network, ran Alembic successfully and started all five long-running service containers. API, PostgreSQL and Redis health checks passed. The migration service exited zero as expected.
+8. **Testing.** A preliminary attempt to run tests with Project 1's virtual environment exposed its missing Prometheus dependency, because the two projects have different dependency sets. The new Docker image installed its own requirements. The initial full test run passed seven tests, including two tests exercising the actual PostgreSQL/Redis services. The new-project environment requires no changes to Project 1's dependencies.
+9. **Final offline verification.** Added a mocked native Gemini contract test and a running-service HTTP smoke runner. The resulting eight-test suite passed. The HTTP smoke test created an isolated workspace, uploaded a synthetic travel policy, asked the service for its lodging cap, received the supported answer `$80 per night` with a verbatim citation, and repeated the question for an exact cache hit. The saved smoke report records 27 ms for the fresh offline answer and 7 ms for the cached answer. The workspace was cleaned up.
+10. **Evaluation and observability.** Saved the complete offline comparison as `evaluation-offline.json`. Both variants retrieved the expected source for all four answerable questions and correctly abstained from the fifth. Prometheus reported its API scrape target `up`. Grafana 12.1.1 reported a healthy database and the provisioned dashboard contained seven panels; the Prometheus API returned six HTTP request metric series at verification time.
+11. **Browser validation.** Signed in through the deployed browser dashboard with a disposable test workspace, indexed a synthetic office policy, queried its weekday access time, and received an answer with exact quoted source and character offsets. Ran the offline evaluation through the Evaluation lab and verified both comparison cards. During this review, the sign-out behavior was improved to clear workspace-specific answers, citations, documents, evaluation results, form inputs and metrics from browser memory and reject responses from obsolete sessions. The test workspace was isolated from user data.
+
+## 6.1 Saved offline results
+
+| Metric | Compact / baseline | Expanded / strict |
+|---|---:|---:|
+| Recall@5 | 100% | 100% |
+| Citation accuracy | 100% | 100% |
+| Faithfulness proxy | 100% | 100% |
+| p50 latency | 27 ms | 23 ms |
+| p95 latency | 28 ms | 26 ms |
+| Query estimated cost | $0 | $0 |
+
+These are the measured values from the small deterministic offline corpus. In offline mode the answer generator extracts source sentences and does not call a model or consume provider tokens. The live Gemini contract is covered by a mocked test, with actual model deployment and benchmark verifying the external provider once the student configures their new key. See [evaluation-offline.json](../evaluation-offline.json) and [smoke-offline.json](../smoke-offline.json).
+
+## 7. Operations and troubleshooting
+
+The workflow in [README.md](../README.md) explains startup, dashboard registration, API and benchmark commands. Key local checks are `docker compose ps --all`, `docker compose logs -f api`, `docker compose exec postgres pg_isready -U rag -d rag`, `docker compose exec redis redis-cli ping`, and the public-health endpoint on port 8003. The Grafana provisioned datasource reads metrics from `http://prometheus:9090` inside the network. If the model changes, reindex affected source documents because embeddings are model-specific. If Gemini returns quota or authentication errors, inspect provider settings and available quota, or use offline mode for local demonstration. The provider adapter surfaces controlled errors without returning raw provider responses or keys.
+
+## 8. Learning the implementation
+
+Start at `app/main.py` for API contracts and dependencies, then `app/auth.py` and `app/database.py`. Read `app/retrieval.py` to understand ingestion, chunking and ranking, `app/model.py` for provider contracts and `app/service.py` for caching, validation, metrics and orchestration. `app/evaluation.py`, `app/evaluate.py`, `app/smoke.py` and the `tests` directory explain experimentation and verification. `compose.yaml`, `Dockerfile`, `migrations`, `ops` and `.github/workflows` show infrastructure and CI. The integrated browser dashboard is `app/dashboard.html`.
+
+## 9. Deployment scope
+
+The selected deployment is a local Docker environment. The service handles plain text and Markdown-like text ingestion, and requires a model key to generate live Gemini answers. Full-text and exact vector ranking are appropriate for the bounded local corpus; large-scale deployment should benchmark index tuning and approximate retrieval. The evaluation is small and synthetic. A hosted HTTPS ingress, enterprise identity integration, continuous remote rollout, richer document formats, robust distributed background ingestion, larger independent evaluations and learned rerankers would be separate future improvements.

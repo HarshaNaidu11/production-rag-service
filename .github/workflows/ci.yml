@@ -1,0 +1,35 @@
+name: Test and container smoke
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/setup-python@v7.1.0
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt
+      - run: python -m unittest discover -s tests -v
+      - name: Start stack
+        run: |
+          cp .env.example .env
+          python - <<'PY'
+          from pathlib import Path
+          import secrets
+          p=Path('.env')
+          names={'POSTGRES_PASSWORD','JWT_SECRET','BOOTSTRAP_TOKEN','GRAFANA_PASSWORD'}
+          p.write_text('\n'.join(f'{line.split("=",1)[0]}={secrets.token_urlsafe(32)}' if line.split('=',1)[0] in names else line for line in p.read_text().splitlines())+'\n')
+          PY
+          docker compose up --build -d --wait
+      - name: Integration tests
+        run: docker compose run --rm -e RUN_INTEGRATION=1 -v "$PWD/tests:/srv/rag/tests:ro" api python -m unittest discover -s tests -v
+      - name: Offline evaluation
+        run: docker compose exec -T api python -m app.evaluate > evaluation-offline.json
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: offline-evaluation
+          path: evaluation-offline.json
+      - if: always()
+        run: docker compose down -v

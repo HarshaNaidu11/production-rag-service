@@ -1,0 +1,17 @@
+{
+  "title": "Production RAG Service",
+  "uid": "production-rag-service",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "time": {"from": "now-1h", "to": "now"},
+  "panels": [
+    {"id": 1, "title": "HTTP request rate", "type": "timeseries", "gridPos": {"h": 8,"w": 12,"x": 0,"y": 0}, "datasource": {"uid":"rag-prometheus","type":"prometheus"}, "targets": [{"expr":"sum(rate(rag_http_requests_total[5m])) by (status)","legendFormat":"HTTP {{status}}","refId":"A"}]},
+    {"id": 2, "title": "HTTP p95 latency by route (seconds)", "type": "timeseries", "gridPos": {"h": 8,"w": 12,"x": 12,"y": 0}, "datasource": {"uid":"rag-prometheus","type":"prometheus"}, "targets": [{"expr":"histogram_quantile(0.95,sum(rate(rag_http_seconds_bucket[5m])) by (le,route))","legendFormat":"{{route}}","refId":"A"}]},
+    {"id": 3, "title": "Query p95 latency (seconds)", "type": "timeseries", "gridPos": {"h": 8,"w": 12,"x": 0,"y": 8}, "datasource": {"uid":"rag-prometheus","type":"prometheus"}, "targets": [{"expr":"histogram_quantile(0.95,sum(rate(rag_query_seconds_bucket[5m])) by (le,cache))","legendFormat":"{{cache}}","refId":"A"}]},
+    {"id": 4, "title": "HTTP 5xx error rate", "type": "timeseries", "gridPos": {"h": 8,"w": 12,"x": 12,"y": 8}, "datasource": {"uid":"rag-prometheus","type":"prometheus"}, "targets": [{"expr":"sum(rate(rag_http_requests_total{status=~\"5..\"}[5m])) / clamp_min(sum(rate(rag_http_requests_total[5m])),0.00001)","legendFormat":"Error fraction","refId":"A"}]},
+    {"id": 5, "title": "Queries by cache type", "type": "timeseries", "gridPos": {"h": 8,"w": 12,"x": 0,"y": 16}, "datasource": {"uid":"rag-prometheus","type":"prometheus"}, "targets": [{"expr":"sum(rag_queries_total) by (cache)","legendFormat":"{{cache}}","refId":"A"}]},
+    {"id": 6, "title": "Reported token usage", "type": "timeseries", "gridPos": {"h": 8,"w": 12,"x": 12,"y": 16}, "datasource": {"uid":"rag-prometheus","type":"prometheus"}, "targets": [{"expr":"sum(rag_model_tokens_total) by (type)","legendFormat":"{{type}}","refId":"A"}]},
+    {"id": 7, "title": "Estimated model cost (USD)", "type": "stat", "gridPos": {"h": 6,"w": 12,"x": 0,"y": 24}, "datasource": {"uid":"rag-prometheus","type":"prometheus"}, "targets": [{"expr":"sum(rag_model_cost_usd_total)","refId":"A"}]}
+  ]
+}

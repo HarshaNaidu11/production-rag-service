@@ -1,0 +1,15 @@
+{
+  "status": "passed",
+  "mode": "offline",
+  "answer": "Domestic lodging reimbursement is capped at $80 per night. [1]",
+  "citation": "Domestic lodging reimbursement is capped at $80 per night.",
+  "fresh_latency_ms": 27,
+  "cached_latency_ms": 7,
+  "usage": {
+    "input_tokens": 0,
+    "output_tokens": 0,
+    "embedding_tokens": 0,
+    "cost_usd": 0.0
+  },
+  "cache": "exact"
+}
